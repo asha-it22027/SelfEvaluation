@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Self Evaluation Tracker</title>
+  <style>
+    body { font-family: sans-serif; padding: 20px; }
+    input, select { margin: 5px; padding: 5px; }
+    table, th, td { border: 1px solid black; border-collapse: collapse; padding: 5px; }
+    .btn { padding: 5px 10px; margin: 5px; }
+    canvas { max-width: 400px; margin-top: 20px; }
+  </style>
+</head>
+<body>
+<h1>📋 Self Evaluation</h1>
+
+<form id="evalForm">
+  <input type="hidden" id="id">
+  Name: <input type="text" id="user" required>
+  Date: <input type="date" id="date" required><br>
+  Confidence: <input type="number" id="confidence" min="0" max="10" required>
+  Focus: <input type="number" id="focus" min="0" max="10" required>
+  Discipline: <input type="number" id="discipline" min="0" max="10" required>
+  Curiosity: <input type="number" id="curiosity" min="0" max="10" required>
+  Gratitude: <input type="number" id="gratitude" min="0" max="10" required><br>
+  <button class="btn" type="submit">Submit</button>
+</form>
+
+<script>
+  const currentUser = localStorage.getItem("user");
+  if (!currentUser) {
+    window.location.href = "login.html";
+  }
+</script>
+
+<button onclick="logout()">Logout</button>
+
+<script>
+  function logout() {
+    localStorage.removeItem("user");
+    window.location.href = "login.html";
+  }
+</script>
+
+
+<h2>📅 Filter by User:</h2>
+<select id="userFilter">
+  <option value="">All Users</option>
+</select>
+
+<h2>📊 Evaluation Table</h2>
+<table id="evalTable">
+  <thead>
+  <tr>
+    <th>User</th><th>Date</th><th>Confidence</th><th>Focus</th><th>Discipline</th><th>Curiosity</th><th>Gratitude</th><th>Progress</th><th>Actions</th>
+  </tr>
+  </thead>
+  <tbody></tbody>
+</table>
+
+<canvas id="progressChart"></canvas>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+  const API = 'http://localhost:8080/api/evaluations';
+  const form = document.getElementById('evalForm');
+  const tableBody = document.querySelector('#evalTable tbody');
+  const userFilter = document.getElementById('userFilter');
+  const ctx = document.getElementById('progressChart').getContext('2d');
+
+  let chart;
+
+  function calculateProgress(row) {
+    const total = +row.confidence + +row.focus + +row.discipline + +row.curiosity + +row.gratitude;
+    return ((total / 50) * 100).toFixed(2);
+  }
+
+  function loadEvaluations() {
+    fetch(API)
+            .then(res => res.json())
+            .then(data => {
+              tableBody.innerHTML = '';
+              const users = new Set();
+              data.forEach(row => {
+                users.add(row.user);
+                if (!userFilter.value || userFilter.value === row.user) {
+                  const progress = calculateProgress(row);
+                  const tr = document.createElement('tr');
+                  tr.innerHTML = `
+                <td>${row.user}</td>
+                <td>${row.date}</td>
+                <td>${row.confidence}</td>
+                <td>${row.focus}</td>
+                <td>${row.discipline}</td>
+                <td>${row.curiosity}</td>
+                <td>${row.gratitude}</td>
+                <td>${progress}%</td>
+                <td>
+                  <button onclick='editRow(${JSON.stringify(row)})'>✏️</button>
+                  <button onclick='deleteRow(${row.id})'>🗑️</button>
+                </td>`;
+                  tableBody.appendChild(tr);
+                }
+              });
+
+              userFilter.innerHTML = '<option value="">All Users</option>';
+              users.forEach(user => {
+                const opt = document.createElement('option');
+                opt.value = opt.text = user;
+                userFilter.appendChild(opt);
+              });
+
+              renderChart(data);
+            });
+  }
+
+  form.onsubmit = e => {
+    e.preventDefault();
+    const data = {
+      user: form.user.value,
+      date: form.date.value,
+      confidence: form.confidence.value,
+      focus: form.focus.value,
+      discipline: form.discipline.value,
+      curiosity: form.curiosity.value,
+      gratitude: form.gratitude.value,
+    };
+    const id = form.id.value;
+    const method = id ? 'PUT' : 'POST';
+    const url = id ? `${API}/${id}` : API;
+
+    fetch(url, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data)
+    }).then(() => {
+      form.reset();
+      loadEvaluations();
+    });
+  };
+
+  function editRow(row) {
+    form.id.value = row.id;
+    form.user.value = row.user;
+    form.date.value = row.date;
+    form.confidence.value = row.confidence;
+    form.focus.value = row.focus;
+    form.discipline.value = row.discipline;
+    form.curiosity.value = row.curiosity;
+    form.gratitude.value = row.gratitude;
+  }
+
+  function deleteRow(id) {
+    fetch(`${API}/${id}`, { method: 'DELETE' }).then(loadEvaluations);
+  }
+
+  userFilter.onchange = loadEvaluations;
+
+  function renderChart(data) {
+    const labels = [];
+    const progress = [];
+
+    data.forEach(d => {
+      if (!userFilter.value || userFilter.value === d.user) {
+        labels.push(`${d.user} (${d.date})`);
+        progress.push(+calculateProgress(d));
+      }
+    });
+
+    if (chart) chart.destroy();
+    chart = new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels,
+        datasets: [{
+          label: 'Progress (%)',
+          data: progress,
+        }]
+      }
+    });
+  }
+
+  loadEvaluations();
+</script>
+</body>
+</html>
